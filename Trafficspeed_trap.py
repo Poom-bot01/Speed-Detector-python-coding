@@ -183,47 +183,74 @@ def main():
             bev_history[tid].append((bx, by, frame_idx))
 
 
-        kph = None
-        if len(bev_history[tid]) >= 2:
-            bx0, by0, fi0 = bev_history[tid][0]
-            bx1, by1, fi1 = bev_history[tid][-1]
-            n_frames = fi1 - fi0
-            if n_frames >0 :
-                dist_m = bev_dist_to_metres(bx1 - bx0, by1 - by0, scale_use)
-                elapsed_s = n_frames * dt
-                raw_kph = (dist_m / elapsed_s) * 3.6
+            kph = None
+            if len(bev_history[tid]) >= 2:
+                bx0, by0, fi0 = bev_history[tid][0]
+                bx1, by1, fi1 = bev_history[tid][-1]
+                n_frames = fi1 - fi0
+                if n_frames >0 :
+                    dist_m = bev_dist_to_metres(bx1 - bx0, by1 - by0, scale_use)
+                    elapsed_s = n_frames * dt
+                    raw_kph = (dist_m / elapsed_s) * 3.6
 
-                if MIN_PLAUSIBLE_KPH < raw_kph < MAX_PLAUSIBLE_KPH:
-                    speed_smooth[tid].append(raw_kph)
-                    kph = np.mean(speed_smooth[tid])
-                    track_kph_sum[tid] += kph
-                    track_kph_cnt[tid] += 1
-                    track_max_kph[tid] = max(track_max_kph[tid], kph)
+                    if MIN_PLAUSIBLE_KPH < raw_kph < MAX_PLAUSIBLE_KPH:
+                        speed_smooth[tid].append(raw_kph)
+                        kph = np.mean(speed_smooth[tid])
+                        track_kph_sum[tid] += kph
+                        track_kph_cnt[tid] += 1
+                        track_max_kph[tid] = max(track_max_kph[tid], kph)
 
-        show_speed = (kph is not None and track_frames[tid] >= MIN_TRACK_FRAMES)
-        color = speed_color(kph) if show_speed else (180,180,180)
+            show_speed = (kph is not None and track_frames[tid] >= MIN_TRACK_FRAMES)
+            color = speed_color(kph) if show_speed else (180,180,180)
 
-        cv2.rectangle(frame, (int(x1), int(y1),), (int(x2), int(y2)), color, 2)
+            cv2.rectangle(frame, (int(x1), int(y1),), (int(x2), int(y2)), color, 2)
 
-        if show_speed:
-            label = f"{cls_name} ({kph:.0f} km/h)"
-        else:
-            label = cls_name
+            if show_speed:
+                label = f"{cls_name} ({kph:.0f} km/h)"
+            else:
+                label = cls_name
 
-        draw_label(frame, label, (x1, y1 - 6), color)
+            draw_label(frame, label, (x1, y1 - 6), color)
 
-        if show_speed:
-            bar_max = SPEED_YELLOW
-            bar_frac = min(kph / bar_max, 1.0)
-            bar_len = int((x2 - x1) * bar_frac)
-            bar_y = int(y2) + 4
-            cv2.rectangle(frame,
-                          (int(x1), bar_y),
-                          (int(x1) + bar_len, bar_y +5),
-                          color, -1)
-    
+            if show_speed:
+                bar_max = SPEED_YELLOW
+                bar_frac = min(kph / bar_max, 1.0)
+                bar_len = int((x2 - x1) * bar_frac)
+                bar_y = int(y2) + 4
+                cv2.rectangle(frame,
+                              (int(x1), bar_y),
+                              (int(x1) + bar_len, bar_y +5),
+                              color, -1)
 
-    for i, (label, colour) in enumerate([
-        ("< 60 km/h", (0, 220, 0)),
-        ("60-100")
-    ]):
+
+        for i, (label, colour) in enumerate([
+            ("< 60 km/h", (0, 220, 0)),
+            ("60-100 km/h", (0, 200,253)),
+            ("> 100 km/h", (0, 50, 255)),
+    ]): 
+            y_leg = height - 80 + i * 26
+            cv2.regtangle(frame, (12, y_leg - 14), (32, y_leg + 4), color, -1)
+            cv2.putText(frame, label, (38, y_leg), cv2.FONT_HERSHEY_DUPLEX,
+                        0.55, (230, 230, 230), 1, cv2.LINE_AA)
+
+        out.write(frame)
+
+    cap.release()
+    out.release()
+    print(f"\nDone! Output saved -> {VIDEO_OUT}")
+
+    with open(LOG_CSV, "w", newline="") as f:
+        writter = csv.writter(f)
+        writter.writterow(["track_id", "class", "frames_tracked", "avg_kph", "max_kph"])
+        for tid in sorted(track_frames):
+            if track_kph_cnt[tid] == 0:
+                continue
+            avg_kph = track_kph_sum[tid] / track_kph_cnt[tid]
+            writter.writerow([
+                tid, track_class.get(tid, "Unknown"), track_frames[tid],
+                round(avg_kph, 1), round(track_max_kph[tid], 1),
+            ])
+    print(f"Speed log saved -> {LOG_CSV}")
+
+if __name__ == "__main__":
+    main()
